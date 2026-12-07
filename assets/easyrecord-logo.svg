@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="EasyRecord">
+  <rect width="512" height="512" rx="96" fill="#1a1c1e"/>
+  <rect x="72" y="48" width="368" height="248" rx="28" fill="#24272b"/>
+  <rect x="96" y="72" width="320" height="200" rx="20" fill="none" stroke="#e8a04a" stroke-width="18"/>
+  <rect x="382" y="84" width="28" height="28" rx="4" fill="#e8a04a"/>
+  <!-- Solid REC � center of screen -->
+  <circle cx="256" cy="172" r="48" fill="#c45c4a"/>
+  <text x="256" y="370" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="54" font-weight="700" fill="#f0ebe3">EasyRecord</text>
+  <text x="256" y="418" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="22" font-weight="400" fill="#9a948a">screen capture</text>
+</svg>
