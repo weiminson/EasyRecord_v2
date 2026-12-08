@@ -22,7 +22,7 @@ Windows 区域录屏工具的 C++ 版本。可拖拽的录制框、倍速预览�
 - Windows 10 或 11
 - Visual Studio 2022、CMake
 - Qt 6.10（默认 `C:\Qt\6.10.1\msvc2022_64`）
-- FFmpeg。查找顺序：Settings 里的路径、程序旁边的 `ffmpeg.exe`、`F:\ffmpeg\bin\ffmpeg.exe`、PATH。导入时使用同一目录下的 `ffprobe.exe`
+- FFmpeg 已放在 `third_party/ffmpeg`。编译时会把 `ffmpeg.exe` 和 `ffprobe.exe` 复制到 `EasyRecord.exe` 旁边，把整个 Release 文件夹拷到别的电脑即可使用。Settings 里仍可以改成其他路径。程序的查找顺序是：Settings 里的路径、程序旁边的 `ffmpeg.exe`、`F:\ffmpeg\bin\ffmpeg.exe`、PATH。`ffprobe.exe` 要和所用的 `ffmpeg.exe` 在同一目录。
 
 ## 开始使用
 

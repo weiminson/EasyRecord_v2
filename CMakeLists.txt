@@ -80,3 +80,13 @@ if(WINDEPLOYQT_EXE)
         COMMAND "${WINDEPLOYQT_EXE}" --no-translations "$<TARGET_FILE:EasyRecord>"
         COMMENT "Deploying Qt runtime next to EasyRecord.exe")
 endif()
+
+set(EASYRECORD_FFMPEG_DIR "${CMAKE_SOURCE_DIR}/third_party/ffmpeg")
+if(EXISTS "${EASYRECORD_FFMPEG_DIR}/ffmpeg.exe" AND EXISTS "${EASYRECORD_FFMPEG_DIR}/ffprobe.exe")
+    add_custom_command(TARGET EasyRecord POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+            "${EASYRECORD_FFMPEG_DIR}/ffmpeg.exe"
+            "${EASYRECORD_FFMPEG_DIR}/ffprobe.exe"
+            "$<TARGET_FILE_DIR:EasyRecord>"
+        COMMENT "Copying FFmpeg next to EasyRecord.exe")
+endif()
