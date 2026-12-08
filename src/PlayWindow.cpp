@@ -92,7 +92,11 @@ private:
         p.setBrush(halo);
         p.drawEllipse(center, radius + 14, radius + 14);
 
-        p.setBrush(QColor(255, 255, 255, 170));
+        QPen edge(QColor(26, 28, 30));
+        edge.setWidthF(std::max(2.5, diameter * 0.07));
+        edge.setJoinStyle(Qt::MiterJoin);
+        p.setPen(edge);
+        p.setBrush(QColor(255, 255, 255, 210));
         p.drawEllipse(center, radius, radius);
 
         const qreal arm = diameter * 0.18;
@@ -441,7 +445,11 @@ void PlayWindow::togglePlay() {
         showFrame(index_, true);
         return;
     }
-    if (index_ < clipStart_ || index_ >= clipEnd_) index_ = clipStart_;
+    const int last = std::max(clipStart_, clipEnd_ - 1);
+    if (index_ < clipStart_ || index_ >= last) {
+        index_ = clipStart_;
+        showFrame(index_, true);
+    }
     playOriginMs_ = QDateTime::currentMSecsSinceEpoch();
     playOriginIndex_ = index_;
     playing_ = true;
