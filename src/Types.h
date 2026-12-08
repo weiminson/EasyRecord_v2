@@ -3,11 +3,8 @@
 #include <QFile>
 #include <QString>
 
-#include <algorithm>
 #include <cstdint>
-#include <cstring>
 #include <memory>
-#include <vector>
 
 namespace er {
 
@@ -22,44 +19,52 @@ struct AudioTake {
     AudioTake& operator=(const AudioTake&) = delete;
 };
 
-// One recording or imported clip. Frames are separate buffers so growing the
-// list never copies earlier frames. Memory layout is tightly packed BGRA.
+// Disk-backed BGRA frames. A temp file is mapped as virtual memory; only the
+// window being written or read stays mapped, so the recording lives on disk.
+class FrameStore {
+public:
+    FrameStore();
+    ~FrameStore();
+
+    FrameStore(const FrameStore&) = delete;
+    FrameStore& operator=(const FrameStore&) = delete;
+
+    void reset(int frameBytes);
+    bool append(const uint8_t* src, int srcStride, int width, int height, int stride);
+    void seal();
+    int count() const;
+    const uint8_t* frame(int index) const;
+    QString error() const;
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+// One recording or imported clip. Pixels live in FrameStore, not in a RAM vector.
 struct Clip {
     int width = 0;
     int height = 0;
     int stride = 0;
     double fps = 15.0;
     std::shared_ptr<AudioTake> audio;
-    std::vector<std::vector<uint8_t>> frames;
 
-    int frameCount() const { return static_cast<int>(frames.size()); }
+    Clip() = default;
+    ~Clip();
+    Clip(const Clip&) = delete;
+    Clip& operator=(const Clip&) = delete;
+
+    int frameCount() const;
     int frameBytes() const { return stride * height; }
-    bool empty() const { return frames.empty(); }
+    bool empty() const { return frameCount() == 0; }
+    const uint8_t* frame(int i) const;
+    void reset(int w, int h, double captureFps);
+    bool appendCopy(const uint8_t* src, int srcStride);
+    void seal();
+    QString storeError() const;
 
-    const uint8_t* frame(int i) const { return frames[static_cast<size_t>(i)].data(); }
-
-    void reset(int w, int h, double captureFps) {
-        width = std::max(1, w);
-        height = std::max(1, h);
-        stride = width * 4;
-        fps = captureFps > 0 ? captureFps : 15.0;
-        frames.clear();
-    }
-
-    void appendCopy(const uint8_t* src, int srcStride) {
-        std::vector<uint8_t> dst(static_cast<size_t>(frameBytes()));
-        if (srcStride == stride) {
-            std::memcpy(dst.data(), src, dst.size());
-        } else {
-            const int row = stride;
-            for (int y = 0; y < height; ++y) {
-                std::memcpy(dst.data() + static_cast<size_t>(y) * row,
-                            src + static_cast<size_t>(y) * srcStride,
-                            static_cast<size_t>(row));
-            }
-        }
-        frames.push_back(std::move(dst));
-    }
+private:
+    FrameStore store_;
 };
 
 using ClipPtr = std::shared_ptr<Clip>;

@@ -48,6 +48,19 @@ inline QRect virtualDesktop() {
     return u;
 }
 
+constexpr int kMaxFrameW = 1920;
+constexpr int kMaxFrameH = 1080;
+
+// Fit inside 1920x1080. Smaller frames stay at their own size.
+inline void clampFrameSize(int srcW, int srcH, int& dstW, int& dstH) {
+    dstW = std::max(1, srcW);
+    dstH = std::max(1, srcH);
+    if (dstW <= kMaxFrameW && dstH <= kMaxFrameH) return;
+    const double scale = std::min(static_cast<double>(kMaxFrameW) / dstW, static_cast<double>(kMaxFrameH) / dstH);
+    dstW = std::max(2, static_cast<int>(dstW * scale) / 2 * 2);
+    dstH = std::max(2, static_cast<int>(dstH * scale) / 2 * 2);
+}
+
 inline QString timestampStamp() {
     return QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd_HHmmss"));
 }

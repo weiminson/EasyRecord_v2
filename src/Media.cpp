@@ -402,8 +402,9 @@ QStringList videoCodecArgs(const GpuEncoder& enc, const Quality& q, int outW, in
 Quality qualityById(const QString& id) {
     const QString key = id.trimmed().toLower();
     if (key == QLatin1String("low")) return {QStringLiteral("low"), QStringLiteral("Low"), 28, QStringLiteral("veryfast"), 1280, 720};
-    if (key == QLatin1String("high")) return {QStringLiteral("high"), QStringLiteral("High"), 18, QStringLiteral("medium"), 0, 0};
-    return {QStringLiteral("medium"), QStringLiteral("Medium"), 23, QStringLiteral("medium"), 1920, 1080};
+    if (key == QLatin1String("high"))
+        return {QStringLiteral("high"), QStringLiteral("High"), 18, QStringLiteral("medium"), kMaxFrameW, kMaxFrameH};
+    return {QStringLiteral("medium"), QStringLiteral("Medium"), 23, QStringLiteral("medium"), kMaxFrameW, kMaxFrameH};
 }
 
 QString qualityLabel(const QString& id) { return qualityById(id).label; }
@@ -412,7 +413,10 @@ QString encodeClip(const EncodeRequest& req, const ProgressFn& progress, const s
     if (!req.clip || req.clip->empty()) return QStringLiteral("No frames to save");
     const Quality q = qualityById(req.quality);
     const bool isGif = req.format.compare(QLatin1String("gif"), Qt::CaseInsensitive) == 0;
-    const Planned plan = planFrames(*req.clip, req.begin, req.end, req.playRate, isGif ? Quality{} : q, !isGif);
+    Quality gifCap;
+    gifCap.maxW = kMaxFrameW;
+    gifCap.maxH = kMaxFrameH;
+    const Planned plan = planFrames(*req.clip, req.begin, req.end, req.playRate, isGif ? gifCap : q, !isGif);
     if (plan.indices.empty()) return QStringLiteral("Choose valid in/out points.");
 
     const bool withAudio = !isGif && req.clip->audio && !req.clip->audio->path.isEmpty() && QFileInfo::exists(req.clip->audio->path);
@@ -513,8 +517,11 @@ ClipPtr importVideo(const ImportRequest& req, const ProgressFn& progress, const 
     int w = probe.width;
     int h = probe.height;
     if (w <= 0 || h <= 0) return fail(QStringLiteral("Could not read video size. Install ffprobe next to ffmpeg."));
-    if (w > req.maxEdge || h > req.maxEdge) {
-        const double scale = std::min(static_cast<double>(req.maxEdge) / w, static_cast<double>(req.maxEdge) / h);
+    const int edge = req.maxEdge > 0 ? req.maxEdge : kMaxFrameW;
+    const int maxW = std::min(kMaxFrameW, edge);
+    const int maxH = std::min(kMaxFrameH, edge);
+    if (w > maxW || h > maxH) {
+        const double scale = std::min(static_cast<double>(maxW) / w, static_cast<double>(maxH) / h);
         w = std::max(2, static_cast<int>(w * scale) / 2 * 2);
         h = std::max(2, static_cast<int>(h * scale) / 2 * 2);
     } else {
@@ -554,8 +561,13 @@ ClipPtr importVideo(const ImportRequest& req, const ProgressFn& progress, const 
         proc.waitForReadyRead(40);
         pending.append(proc.readAllStandardOutput());
         err += proc.readAllStandardError();
+        bool cacheFailed = false;
         while (pending.size() - offset >= frameBytes) {
-            clip->appendCopy(reinterpret_cast<const uint8_t*>(pending.constData() + offset), w * 4);
+            if (!clip->appendCopy(reinterpret_cast<const uint8_t*>(pending.constData() + offset), w * 4)) {
+                cacheFailed = true;
+                proc.kill();
+                break;
+            }
             offset += frameBytes;
             if (offset > (1 << 20)) {
                 pending.remove(0, offset);
@@ -567,6 +579,10 @@ ClipPtr importVideo(const ImportRequest& req, const ProgressFn& progress, const 
                 proc.kill();
                 break;
             }
+        }
+        if (cacheFailed) {
+            const QString why = clip->storeError();
+            return fail(why.isEmpty() ? QStringLiteral("Not enough disk space") : why);
         }
         if (clip->frameCount() >= req.maxFrames) break;
         if (proc.state() == QProcess::NotRunning && proc.bytesAvailable() == 0 && pending.size() - offset < frameBytes)
@@ -583,6 +599,7 @@ ClipPtr importVideo(const ImportRequest& req, const ProgressFn& progress, const 
         const QString detail = QString::fromUtf8(err.right(800)).trimmed();
         return fail(detail.isEmpty() ? QStringLiteral("No frames extracted from video") : detail);
     }
+    clip->seal();
     if (progress) progress(clip->frameCount(), clip->frameCount(), QStringLiteral("Done"));
     return clip;
 }

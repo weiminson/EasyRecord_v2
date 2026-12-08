@@ -239,7 +239,7 @@ void MainWindow::startRecording() {
     overlay_->setRecording(true);
     hide();
     stopping_ = false;
-    session_.start(hole, cfg_.captureFps, cfg_.maxMemoryMb, cfg_.recordSystemAudio, this, [this] { onCaptureFinished(); });
+    session_.start(hole, cfg_.captureFps, cfg_.recordSystemAudio, this, [this] { onCaptureFinished(); });
     poll_->start(100);
     recordBtn_->setEnabled(false);
     playBtn_->setEnabled(false);
@@ -286,7 +286,10 @@ void MainWindow::onCaptureFinished() {
         }
     }
     if (limit)
-        setStatus(QStringLiteral("Max recording length reached · %1 frames%2").arg(lastClip_->frameCount()).arg(audioNote),
+        setStatus(QStringLiteral("%1 · %2 frames%3")
+                      .arg(error.isEmpty() ? QStringLiteral("Not enough disk space") : error)
+                      .arg(lastClip_->frameCount())
+                      .arg(audioNote),
                   QStringLiteral("#e8a04a"));
     else
         setStatus(QStringLiteral("Recording done · %1 frames%2").arg(lastClip_->frameCount()).arg(audioNote),

@@ -30,7 +30,7 @@ struct CaptureState {
     std::condition_variable cv;
 
     void requestStop();
-    void run(QRect physical, double fps, std::uint64_t maxBytes, int maxFrames, bool recordSystemAudio);
+    void run(QRect physical, double fps, int maxFrames, bool recordSystemAudio);
     QString audioNote;
 };
 
@@ -42,8 +42,7 @@ public:
     CaptureSession(const CaptureSession&) = delete;
     CaptureSession& operator=(const CaptureSession&) = delete;
 
-    void start(const QRect& physical, double fps, int maxMemoryMb, bool recordSystemAudio, QObject* receiver,
-               std::function<void()> onDone);
+    void start(const QRect& physical, double fps, bool recordSystemAudio, QObject* receiver, std::function<void()> onDone);
     void requestStop();
     bool running() const { return state_ && state_->running.load(); }
     int frameCount() const { return state_ ? state_->frameCount.load() : 0; }

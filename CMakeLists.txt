@@ -15,6 +15,7 @@ qt_add_executable(EasyRecord WIN32
     src/Theme.cpp
     src/Config.cpp
     src/Capture.cpp
+    src/FrameStore.cpp
     src/AudioCapture.cpp
     src/Media.cpp
     src/Hotkeys.cpp

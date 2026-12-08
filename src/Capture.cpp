@@ -1,5 +1,6 @@
 #include "Capture.h"
 #include "AudioCapture.h"
+#include "Util.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -192,6 +193,48 @@ private:
 
 }  // namespace
 
+void scaleBgra(const uint8_t* src, int srcW, int srcH, int srcStride, uint8_t* dst, int dstW, int dstH, int dstStride) {
+    if (srcW == dstW && srcH == dstH) {
+        for (int y = 0; y < srcH; ++y) {
+            std::memcpy(dst + static_cast<size_t>(y) * dstStride, src + static_cast<size_t>(y) * srcStride,
+                        static_cast<size_t>(srcW) * 4);
+        }
+        return;
+    }
+    for (int y = 0; y < dstH; ++y) {
+        float fy = (static_cast<float>(y) + 0.5f) * static_cast<float>(srcH) / static_cast<float>(dstH) - 0.5f;
+        int y0 = static_cast<int>(std::floor(fy));
+        if (y0 < 0) {
+            y0 = 0;
+            fy = 0.f;
+        }
+        const float ty = fy - static_cast<float>(y0);
+        const int y1 = std::min(srcH - 1, y0 + 1);
+        const uint8_t* row0 = src + static_cast<size_t>(y0) * srcStride;
+        const uint8_t* row1 = src + static_cast<size_t>(y1) * srcStride;
+        uint8_t* out = dst + static_cast<size_t>(y) * dstStride;
+        for (int x = 0; x < dstW; ++x) {
+            float fx = (static_cast<float>(x) + 0.5f) * static_cast<float>(srcW) / static_cast<float>(dstW) - 0.5f;
+            int x0 = static_cast<int>(std::floor(fx));
+            if (x0 < 0) {
+                x0 = 0;
+                fx = 0.f;
+            }
+            const float tx = fx - static_cast<float>(x0);
+            const int x1 = std::min(srcW - 1, x0 + 1);
+            const uint8_t* p00 = row0 + x0 * 4;
+            const uint8_t* p10 = row0 + x1 * 4;
+            const uint8_t* p01 = row1 + x0 * 4;
+            const uint8_t* p11 = row1 + x1 * 4;
+            for (int c = 0; c < 4; ++c) {
+                const float v = p00[c] * (1.f - tx) * (1.f - ty) + p10[c] * tx * (1.f - ty) + p01[c] * (1.f - tx) * ty +
+                                p11[c] * tx * ty;
+                out[x * 4 + c] = static_cast<uint8_t>(std::lround(std::clamp(v, 0.f, 255.f)));
+            }
+        }
+    }
+}
+
 QImage grabScreenBgra(const QRect& physical) {
     QImage img(physical.width(), physical.height(), QImage::Format_RGB32);
     if (img.isNull()) return img;
@@ -206,7 +249,7 @@ void CaptureState::requestStop() {
     cv.notify_all();
 }
 
-void CaptureState::run(QRect physical, double fps, std::uint64_t maxBytes, int maxFrames, bool recordSystemAudio) {
+void CaptureState::run(QRect physical, double fps, int maxFrames, bool recordSystemAudio) {
     running.store(true);
     fps = std::clamp(fps, 1.0, 120.0);
     if (physical.width() < 2 || physical.height() < 2) {
@@ -215,10 +258,15 @@ void CaptureState::run(QRect physical, double fps, std::uint64_t maxBytes, int m
         return;
     }
 
-    clip->reset(physical.width(), physical.height(), fps);
-    const int frameBytes = clip->frameBytes();
-    std::vector<uint8_t> slot(static_cast<size_t>(frameBytes));
-    std::vector<uint8_t> held(static_cast<size_t>(frameBytes));
+    int outW = physical.width();
+    int outH = physical.height();
+    clampFrameSize(physical.width(), physical.height(), outW, outH);
+    clip->reset(outW, outH, fps);
+    const bool shrink = outW != physical.width() || outH != physical.height();
+    const int grabStride = physical.width() * 4;
+    std::vector<uint8_t> raw(shrink ? static_cast<size_t>(grabStride) * static_cast<size_t>(physical.height()) : 0);
+    std::vector<uint8_t> slot(static_cast<size_t>(clip->frameBytes()));
+    std::vector<uint8_t> held(slot.size());
     bool haveHeld = false;
 
     DxgiGrabber dxgi;
@@ -241,9 +289,12 @@ void CaptureState::run(QRect physical, double fps, std::uint64_t maxBytes, int m
 
     while (!stop.load()) {
         bool wrote = false;
+        uint8_t* grabDst = shrink ? raw.data() : slot.data();
+        const int grabPitch = shrink ? grabStride : clip->stride;
         if (useDxgi) {
-            const auto status = dxgi.grab(slot.data(), clip->stride);
+            const auto status = dxgi.grab(grabDst, grabPitch);
             if (status == DxgiGrabber::Status::Frame) {
+                if (shrink) scaleBgra(raw.data(), physical.width(), physical.height(), grabStride, slot.data(), outW, outH, clip->stride);
                 held = slot;
                 haveHeld = true;
                 wrote = true;
@@ -256,10 +307,11 @@ void CaptureState::run(QRect physical, double fps, std::uint64_t maxBytes, int m
             }
         }
         if (!wrote) {
-            if (!gdi.blit(physical.x(), physical.y(), physical.width(), physical.height(), slot.data(), clip->stride)) {
+            if (!gdi.blit(physical.x(), physical.y(), physical.width(), physical.height(), grabDst, grabPitch)) {
                 error = QStringLiteral("Screen grab failed");
                 break;
             }
+            if (shrink) scaleBgra(raw.data(), physical.width(), physical.height(), grabStride, slot.data(), outW, outH, clip->stride);
             held = slot;
             haveHeld = true;
             wrote = true;
@@ -269,13 +321,19 @@ void CaptureState::run(QRect physical, double fps, std::uint64_t maxBytes, int m
 
         {
             std::lock_guard lock(clipMu);
-            clip->appendCopy(slot.data(), clip->stride);
+            if (!clip->appendCopy(slot.data(), clip->stride)) {
+                limitReached.store(true);
+                error = clip->storeError();
+                if (error.isEmpty()) error = QStringLiteral("Not enough disk space");
+                stop.store(true);
+                break;
+            }
             frameCount.store(clip->frameCount());
         }
 
-        const auto used = static_cast<std::uint64_t>(frameCount.load()) * static_cast<std::uint64_t>(frameBytes);
-        if (frameCount.load() >= maxFrames || used >= maxBytes) {
+        if (frameCount.load() >= maxFrames) {
             limitReached.store(true);
+            error = QStringLiteral("Recording frame limit reached");
             stop.store(true);
             break;
         }
@@ -294,6 +352,7 @@ void CaptureState::run(QRect physical, double fps, std::uint64_t maxBytes, int m
     if (recordSystemAudio) audio.stop();
     const double elapsed = std::chrono::duration<double>(ended - started).count();
     std::lock_guard lock(clipMu);
+    clip->seal();
     if (clip->frameCount() > 0 && elapsed > 0.05) clip->fps = clip->frameCount() / elapsed;
     if (recordSystemAudio && audio.hasAudio() && QFileInfo::exists(audioPath) && QFileInfo(audioPath).size() > 44) {
         auto take = std::make_shared<AudioTake>();
@@ -312,15 +371,14 @@ CaptureSession::~CaptureSession() {
     if (thread_.joinable()) thread_.join();
 }
 
-void CaptureSession::start(const QRect& physical, double fps, int maxMemoryMb, bool recordSystemAudio, QObject* receiver,
+void CaptureSession::start(const QRect& physical, double fps, bool recordSystemAudio, QObject* receiver,
                            std::function<void()> onDone) {
     requestStop();
     if (thread_.joinable()) thread_.join();
     state_ = std::make_shared<CaptureState>();
-    const std::uint64_t maxBytes = static_cast<std::uint64_t>(std::max(256, maxMemoryMb)) * 1024ull * 1024ull;
-    constexpr int kMaxFrames = 20000;
-    thread_ = std::thread([state = state_, physical, fps, maxBytes, recordSystemAudio, receiver, onDone = std::move(onDone)] {
-        state->run(physical, fps, maxBytes, kMaxFrames, recordSystemAudio);
+    constexpr int kMaxFrames = 1000000;
+    thread_ = std::thread([state = state_, physical, fps, recordSystemAudio, receiver, onDone = std::move(onDone)] {
+        state->run(physical, fps, kMaxFrames, recordSystemAudio);
         if (!receiver) return;
         QMetaObject::invokeMethod(receiver, std::move(onDone), Qt::QueuedConnection);
     });
